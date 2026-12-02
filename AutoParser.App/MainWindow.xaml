@@ -2,90 +2,125 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:AutoParser.App.ViewModels"
+        xmlns:local="clr-namespace:AutoParser.App"
         Title="AutoParser — сбор данных по заявке" Height="800" Width="1280" WindowState="Maximized"
-        WindowStartupLocation="CenterScreen" FontSize="13">
+        WindowStartupLocation="CenterScreen" FontSize="13"
+        AllowDrop="True" Background="{StaticResource WindowBg}" Drop="OnWindowDrop" DragOver="OnWindowDragOver">
     <Window.DataContext>
         <vm:MainViewModel />
     </Window.DataContext>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <local:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
     </Window.Resources>
 
     <DockPanel>
-        <!-- Панель команд -->
-        <Border DockPanel.Dock="Top" Background="#F3F6FA" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="8">
+        <!-- Шапка -->
+        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="16,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{StaticResource Accent}" CornerRadius="6" Width="30" Height="30" Margin="0,1,12,0">
+                        <TextBlock Text="AP" Foreground="White" FontWeight="Bold" FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="AutoParser" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Text="— данные заявки → заключение, таблицы, книга расчёта" Foreground="{StaticResource TextDim}"
+                               VerticalAlignment="Center" Margin="10,2,24,0" />
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Text="Обработайте заявку, проверьте поля и сохраните документы"
+                           Foreground="{StaticResource TextDim}" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- Тулбар -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource PanelBg}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="16,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="6" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
 
-                <TextBlock Text="Папка заявки:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <TextBox Grid.Column="1" Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" />
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Button Content="Выбрать…" Command="{Binding BrowseCommand}" />
-                    <Button Content="Обработать" Command="{Binding ProcessCommand}" FontWeight="SemiBold" />
+                <Button Content="Выбрать…" Command="{Binding BrowseCommand}" ToolTip="Выбрать папку заявки (или перетащите её в окно)" />
+                <TextBox Grid.Column="1" Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,12,0"
+                         VerticalContentAlignment="Center" ToolTip="Папка заявки — сюда можно вставить путь или перетащить папку" />
+                <Button Grid.Column="2" Style="{StaticResource BtnAccent}" Content="Обработать" Command="{Binding ProcessCommand}"
+                        ToolTip="Собрать данные из всех документов заявки" Margin="0,0,12,0" />
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
                     <Button Content="Стоп" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                    <CheckBox Content="OCR сканов и фото" IsChecked="{Binding UseOcr}" IsEnabled="{Binding OcrAvailable}"
-                              VerticalAlignment="Center" Margin="8,0" ToolTip="{Binding OcrInfo}" />
-                    <CheckBox Content="Yandex Vision (облако)" IsChecked="{Binding UseYandex}" VerticalAlignment="Center"
+                    <CheckBox Content="Yandex Vision (облако)" IsChecked="{Binding UseYandex}"
                               Visibility="{Binding YandexAvailable, Converter={StaticResource BoolToVis}}"
-                              ToolTip="Облачный OCR: лучше читает рукопись и плохие фото. Документы отправляются в Yandex Cloud." />
-                </StackPanel>
-
-                <TextBlock Grid.Row="2" Text="Шаблон:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <Grid Grid.Row="2" Grid.Column="1">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox Text="{Binding TemplatePath}" VerticalContentAlignment="Center" />
-                    <Button Grid.Column="1" Content="…" MinWidth="30" Command="{Binding BrowseTemplateCommand}" />
-                    <TextBlock Grid.Column="2" Text="Сохранять в:" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox Grid.Column="3" Text="{Binding OutputFolder}" VerticalContentAlignment="Center" />
-                </Grid>
-                <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal">
-                    <Button Content="Отчёт (docx)" Command="{Binding ExportDocxCommand}" />
-                    <Button Content="Повреждения (xlsx)" Command="{Binding ExportXlsxCommand}" />
-                    <Button Content="Открыть папку" Command="{Binding OpenOutputCommand}" />
+                              ToolTip="Облачной OCR: лучше читает рукопись и плохие фото. Документы отправляются в Yandex Cloud." />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Строка состояния -->
-        <Border DockPanel.Dock="Bottom" Background="#F3F6FA" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="8,4">
-            <DockPanel>
-                <ProgressBar DockPanel.Dock="Right" Width="160" Height="12" IsIndeterminate="{Binding IsBusy}"
-                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" Margin="12,0" Foreground="#555" />
-                <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
-            </DockPanel>
+        <!-- Строка состояния с финальными кнопками справа -->
+        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="16,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressBar Width="150" Margin="0,0,12,0" IsIndeterminate="{Binding IsBusy}"
+                                 VerticalAlignment="Center"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Summary}" Margin="0,0,12,0" Foreground="{StaticResource TextDim}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding Status}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               Foreground="#2A2F38" ToolTip="{Binding Status}" />
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Style="{StaticResource BtnExport}" Content="Книга расчёта (xlsx)" Command="{Binding ExportCalcCommand}"
+                            Margin="0,0,8,0"
+                            ToolTip="Заполнить книгу расчёта «Расчет …xlsx» (ищется в папке заявки, иначе — выбор в диалоге). Папку предложит выбрать проводник." />
+                    <Button Style="{StaticResource BtnExport}" Content="Повреждения (xlsx)" Command="{Binding ExportXlsxCommand}"
+                            Margin="0,0,8,0"
+                            ToolTip="Таблица повреждённых элементов. Папку предложит выбрать проводник." />
+                    <Button Style="{StaticResource BtnExport}" Content="Отчёт (docx)" Command="{Binding ExportDocxCommand}"
+                            ToolTip="Заключение по шаблону (ищется автоматически, иначе — выбор в диалоге). Папку предложит выбрать проводник." />
+                </StackPanel>
+            </Grid>
         </Border>
 
+        <!-- Содержимое: пустое состояние или таблицы (переключаются видимостью) -->
         <Grid>
+            <Border Background="White" Padding="40" Visibility="{Binding HasEmptyState, Converter={StaticResource BoolToVis}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Border Background="{StaticResource PanelBg}" CornerRadius="10" Width="64" Height="64" HorizontalAlignment="Center">
+                        <TextBlock Text="📂" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Откройте папку заявки" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,6" HorizontalAlignment="Center" />
+                    <TextBlock Text="Нажмите «Выбрать…» или перетащите папку в это окно." Foreground="{StaticResource TextDim}"
+                               HorizontalAlignment="Center" Margin="0,0,0,4" />
+                    <TextBlock Text="Программа соберёт данные ТС, страховщика и повреждения — вам останется проверить их и сохранить документы."
+                               Foreground="{StaticResource TextDim}" TextWrapping="Wrap" MaxWidth="460" TextAlignment="Center" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <Grid Margin="12" Visibility="{Binding HasEmptyState, Converter={StaticResource InverseBoolToVis}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3*" MinWidth="300" />
                 <ColumnDefinition Width="5" />
                 <ColumnDefinition Width="2*" MinWidth="150" />
             </Grid.ColumnDefinitions>
 
-            <TabControl Margin="4">
+            <TabControl Background="White" Margin="0">
                 <TabItem Header="Данные ТС">
-                    <Grid>
+                    <Grid Margin="4,8,4,4">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="3*" />
-                            <RowDefinition Height="5" />
-                            <RowDefinition Height="*" MinHeight="90" />
+                            <RowDefinition Height="8" />
+                            <RowDefinition Height="*" MinHeight="100" />
                         </Grid.RowDefinitions>
-                        <DataGrid ItemsSource="{Binding Fields}" SelectedItem="{Binding SelectedField}">
+                        <DataGrid ItemsSource="{Binding Fields}" SelectedItem="{Binding SelectedField}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1">
                             <DataGrid.RowStyle>
                                 <Style TargetType="DataGridRow">
                                     <Setter Property="Background" Value="{Binding RowBrush}" />
@@ -105,7 +140,7 @@
                                 <DataGridTemplateColumn Header="Статус" Width="95">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold" ToolTip="{Binding Note}" />
+                                            <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold" ToolTip="{Binding Note}" Margin="6,0" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
@@ -119,14 +154,15 @@
                                 </DataGridTextColumn>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="#E6EAF0" />
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
                         <DockPanel Grid.Row="2">
-                            <DockPanel DockPanel.Dock="Top" Margin="0,4">
-                                <Button DockPanel.Dock="Right" Content="Взять этот вариант" Command="{Binding ApplyCandidateCommand}" />
-                                <TextBlock VerticalAlignment="Center" Foreground="#555"
+                            <DockPanel DockPanel.Dock="Top" Margin="0,4,0,6">
+                                <Button DockPanel.Dock="Right" Content="Взять этот вариант" Command="{Binding ApplyCandidateCommand}"
+                                        Style="{StaticResource Btn}" />
+                                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource TextDim}"
                                            Text="Все найденные варианты поля (выберите строку, чтобы увидеть фрагмент документа):" />
                             </DockPanel>
-                            <DataGrid ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" IsReadOnly="True">
+                            <DataGrid ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" IsReadOnly="True" BorderThickness="0">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Значение" Binding="{Binding Value}" Width="2*" />
                                     <DataGridTextColumn Header="Увер." Binding="{Binding Confidence}" Width="55" />
@@ -140,14 +176,14 @@
                 </TabItem>
 
                 <TabItem Header="Повреждения">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,4">
-                            <Button Content="Добавить строку" Command="{Binding AddDamageCommand}" />
-                            <Button Content="Удалить строку" Command="{Binding RemoveDamageCommand}" />
-                            <TextBlock VerticalAlignment="Center" Margin="12,0" Foreground="#555" TextWrapping="Wrap"
-                                       Text="Из калькуляции Audatex / акта осмотра. Колонки исследования и относимости заполняет эксперт." />
+                    <DockPanel Margin="4,8,4,4">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                            <Button Content="Добавить строку" Command="{Binding AddDamageCommand}" Margin="0,0,8,0" />
+                            <Button Content="Удалить строку" Command="{Binding RemoveDamageCommand}" Margin="0,0,16,0" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource TextDim}" TextWrapping="Wrap"
+                                       Text="Из калькуляции Audatex / акта осмотра. Колонки исследований и относимости заполняет эксперт." />
                         </StackPanel>
-                        <DataGrid ItemsSource="{Binding Damages}" SelectedItem="{Binding SelectedDamage}" CanUserSortColumns="False">
+                        <DataGrid ItemsSource="{Binding Damages}" SelectedItem="{Binding SelectedDamage}" CanUserSortColumns="False" BorderThickness="0">
                             <DataGrid.Resources>
                                 <Style x:Key="Wrap" TargetType="TextBlock">
                                     <Setter Property="TextWrapping" Value="Wrap" />
@@ -170,7 +206,7 @@
                 </TabItem>
 
                 <TabItem Header="Документы">
-                    <DataGrid ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" IsReadOnly="True">
+                    <DataGrid ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" IsReadOnly="True" Margin="4,8,4,4" BorderThickness="0">
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow">
                                 <Style.Triggers>
@@ -190,37 +226,48 @@
                 </TabItem>
 
                 <TabItem Header="Журнал">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,4">
-                            <TextBlock Text="{Binding OcrInfo}" VerticalAlignment="Center" Foreground="#555" Margin="0,0,12,0" />
+                    <DockPanel Margin="4,8,4,4">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="{Binding OcrInfo}" VerticalAlignment="Center" Foreground="{StaticResource TextDim}" Margin="0,0,12,0" />
                             <Button Content="Очистить кэш OCR" Command="{Binding ClearCacheCommand}" />
                         </StackPanel>
-                        <ListBox ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="12" />
+                        <ListBox ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="12" BorderThickness="0" Background="#FAFBFC" />
                     </DockPanel>
                 </TabItem>
             </TabControl>
 
-            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#E6EAF0" />
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" ShowsPreview="False" />
 
             <!-- Превью страницы-источника -->
-            <DockPanel Grid.Column="2" Margin="4">
-                <DockPanel DockPanel.Dock="Top" Margin="0,4">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <TextBlock Text="Масштаб" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#555" />
-                        <Slider x:Name="Zoom" Minimum="0.2" Maximum="3" Value="0.6" Width="120" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding PreviewCaption}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <Border Grid.Column="2" Background="White" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="6">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="12,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock Text="Масштаб" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource TextDim}" />
+                            <Slider x:Name="Zoom" Minimum="0.2" Maximum="3" Value="0.6" Width="110" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding PreviewCaption}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <Grid>
+                        <!-- Пустое превью -->
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="{Binding HasEmptyPreview, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="🔍" FontSize="30" HorizontalAlignment="Center" />
+                            <TextBlock Text="Выберите поле или повреждение, чтобы увидеть страницу-источник"
+                                       Foreground="{StaticResource TextDim}" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxWidth="220" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                        </StackPanel>
+                        <ScrollViewer x:Name="PreviewScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                            <Image x:Name="PreviewImage" Source="{Binding PreviewImage}" Stretch="None">
+                                <Image.LayoutTransform>
+                                    <ScaleTransform ScaleX="{Binding Value, ElementName=Zoom}" ScaleY="{Binding Value, ElementName=Zoom}" />
+                                </Image.LayoutTransform>
+                            </Image>
+                        </ScrollViewer>
+                    </Grid>
                 </DockPanel>
-                <Border BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" Background="#FAFAFA">
-                    <ScrollViewer x:Name="PreviewScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                        <Image x:Name="PreviewImage" Source="{Binding PreviewImage}" Stretch="None">
-                            <Image.LayoutTransform>
-                                <ScaleTransform ScaleX="{Binding Value, ElementName=Zoom}" ScaleY="{Binding Value, ElementName=Zoom}" />
-                            </Image.LayoutTransform>
-                        </Image>
-                    </ScrollViewer>
-                </Border>
-            </DockPanel>
+            </Border>
+        </Grid>
         </Grid>
     </DockPanel>
 </Window>

@@ -17,20 +17,8 @@ public sealed class DocumentTextService
 
     public int RenderDpi { get; init; } = 300;
 
-    /// <summary>Чем меньше, тем быстрее OCR; 200–250 dpi обычно достаточно для сканов А4.</summary>
-    public int OcrDpi { get; init; } = 300;
-
-    /// <summary>
-    /// Максимальная длинная сторона кадра для OCR. Скан А4: 220 dpi ≈ 1800 px, 300 dpi ≈ 2480 px;
-    /// выше 2000 px Tesseract заметно медленнее, а точность почти не растёт.
-    /// </summary>
-    public int MaxOcrSide { get; init; } = 2000;
-
     private readonly IOcrEngine? _ocr;
     private readonly TextCache? _cache;
-
-    /// <summary>Фактический dpi рендера: предпочтение движка (или <see cref="OcrDpi"/>), если не задано явно.</summary>
-    public int EffectiveOcrDpi => _ocr?.PreferredDpi ?? OcrDpi;
 
     public DocumentTextService(IOcrEngine? ocr, TextCache? cache = null)
     {
@@ -113,8 +101,7 @@ public sealed class DocumentTextService
             if (cached is not null) { pages[i] = cached; continue; }
 
             progress?.Report($"OCR: {Path.GetFileName(path)}, стр. {p.PageNumber}/{pages.Count}");
-            var png = PdfRenderer.RenderPng(path, p.PageNumber, EffectiveOcrDpi);
-            png = ImagePreprocessor.LimitLongSide(png, MaxOcrSide);
+            var png = PdfRenderer.RenderPng(path, p.PageNumber, RenderDpi);
             var ocr = await _ocr.RecognizeAsync(png, p.PageNumber, ct: ct);
             if (ocr.LetterCount > p.LetterCount)
             {

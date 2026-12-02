@@ -30,7 +30,7 @@ public class GoldenCaseTests(ITestOutputHelper output)
         finally { Gate.Release(); }
     }
 
-    [OcrDataFact]
+    [DataFact]
     public async Task Case10878_BmwZ4_MatchesExpertReport()
     {
         var r = await ProcessAsync("Заявка№10878");
@@ -58,7 +58,7 @@ public class GoldenCaseTests(ITestOutputHelper output)
         Assert.Contains(r.Damages, d => d.Element == "Крыло переднее левое" && d.Conclusion.Contains("окраска", StringComparison.OrdinalIgnoreCase));
     }
 
-    [OcrDataFact]
+    [DataFact]
     public async Task Case27742_DaewooNexia()
     {
         var r = await ProcessAsync("Заявка№27742");
@@ -87,7 +87,100 @@ public class GoldenCaseTests(ITestOutputHelper output)
         Assert.Contains(r.Damages, d => d.Element == "Крыло переднее левое");
     }
 
-    [OcrDataFact]
+    /// <summary>Мотоцикл BMW K1600GT: ГРЗ мото-формата, рама=VIN, категория A/L3, КПП по умолчанию.</summary>
+    [DataFact]
+    public async Task Case10805_Motorcycle()
+    {
+        var r = await ProcessAsync("Заявка№10805");
+        Assert.Equal("У-26-122490/3020-004", r.Get(FieldKey.ClaimNumber));
+        Assert.StartsWith("BMW K 1600", r.Get(FieldKey.MakeModel));
+        Assert.Equal("2543МС31", r.Get(FieldKey.Plate));
+        Assert.Equal("WB10F0103JZ505067", r.Get(FieldKey.Vin));
+        Assert.Equal("36324", r.Get(FieldKey.Mileage));
+        Assert.Equal("Мотоцикл", r.Get(FieldKey.VehicleType));
+        Assert.Equal("A/L3", r.Get(FieldKey.Category));
+        Assert.Equal("2018", r.Get(FieldKey.Year));
+        Assert.Equal("WB10F0103JZ505067", r.Get(FieldKey.BodyNumber));
+        Assert.Equal("78,7/107", r.Get(FieldKey.Power));
+        Assert.Equal("МКПП", r.Get(FieldKey.Gearbox));
+        Assert.StartsWith("Черный", r.Get(FieldKey.Paint));
+        Assert.Equal("Сериков Алексей Иванович", r.Get(FieldKey.Owner));
+        Assert.Equal("14.06.2026 г.", r.Get(FieldKey.AccidentDate));
+        Assert.Equal("Тульская область", r.Get(FieldKey.RegionalMarket));
+        Assert.StartsWith("ТТТ №7098771932", r.Get(FieldKey.VictimPolicy));
+    }
+
+    /// <summary>Subaru Forester: марка по обозначению ТС, двухстрочная метка «Место ДТП (субъект РФ)».</summary>
+    [DataFact]
+    public async Task Case10858_SubaruForester()
+    {
+        var r = await ProcessAsync("Заявка№10858");
+        Assert.Equal("У-26-129431/3020-004", r.Get(FieldKey.ClaimNumber));
+        Assert.Equal("SUBARU FORESTER", r.Get(FieldKey.MakeModel));
+        Assert.Equal("А282РХ69", r.Get(FieldKey.Plate));
+        Assert.Equal("JF1SHJLW4CG272904", r.Get(FieldKey.Vin));
+        Assert.Equal("Легковой", r.Get(FieldKey.VehicleType));
+        Assert.Equal("B/М1", r.Get(FieldKey.Category));
+        Assert.Equal("2011", r.Get(FieldKey.Year));
+        Assert.Equal("110,3/150", r.Get(FieldKey.Power));
+        Assert.StartsWith("Серебристый", r.Get(FieldKey.Paint));
+        Assert.StartsWith("69 23 № 047697", r.Get(FieldKey.StsPts));
+        Assert.Equal("Бабухин Эдуард Олегович", r.Get(FieldKey.Owner));
+        Assert.Equal("21.01.2026 г.", r.Get(FieldKey.AccidentDate));
+        Assert.Equal("Тверская обл, Калининский р-н", r.Get(FieldKey.AccidentPlace));
+        Assert.Equal("Тверская область", r.Get(FieldKey.RegionalMarket));
+        Assert.Equal("ХХХ №0526077748 ООО СК «СБЕРБАНК СТРАХОВАНИЕ»", r.Get(FieldKey.VictimPolicy));
+    }
+
+    /// <summary>Mitsubishi Outlander: тип ТС из типа кузова, страховщик РЕСО в полисе.</summary>
+    [DataFact]
+    public async Task Case10860_MitsubishiOutlander()
+    {
+        var r = await ProcessAsync("Заявка№10860");
+        Assert.Equal("У-26-131061/3020-004", r.Get(FieldKey.ClaimNumber));
+        Assert.Equal("MITSUBISHI OUTLANDER", r.Get(FieldKey.MakeModel));
+        Assert.Equal("К804ОК154", r.Get(FieldKey.Plate));
+        Assert.Equal("JMBXLCW6W8Z010507", r.Get(FieldKey.Vin));
+        Assert.Equal("220452", r.Get(FieldKey.Mileage));
+        Assert.Equal("Легковой универсал", r.Get(FieldKey.VehicleType));
+        Assert.Equal("B/М1", r.Get(FieldKey.Category));
+        Assert.Equal("2008", r.Get(FieldKey.Year));
+        Assert.Equal("161,8/220", r.Get(FieldKey.Power)); // в документах 161,8 кВт (в заключении эксперта — 162)
+        Assert.Equal("АКПП", r.Get(FieldKey.Gearbox));
+        Assert.StartsWith("Серебристый", r.Get(FieldKey.Paint));
+        Assert.StartsWith("99 23 № 183273", r.Get(FieldKey.StsPts));
+        Assert.Equal("Акинина Александра Валерьевна", r.Get(FieldKey.Owner));
+        Assert.Equal("21.12.2023 г.", r.Get(FieldKey.AccidentDate));
+        Assert.Equal("Новосибирская область", r.Get(FieldKey.RegionalMarket));
+        Assert.Equal("ТТТ №7030135964 САО «РЕСО-Гарантия»", r.Get(FieldKey.VictimPolicy));
+    }
+
+    /// <summary>Книга расчёта «Расчет 2.4.7 …xlsx»: заполнение листа мотоцикла по данным заявки.</summary>
+    [DataFact]
+    public async Task CalcWorkbook_FillsMotoSheet()
+    {
+        var r = await ProcessAsync("Заявка№10805");
+        var workbook = CalcWorkbookLocator.Find(TestData.Case("Заявка№10805"));
+        Assert.NotNull(workbook);
+        var outDir = Path.Combine(Path.GetTempPath(), "AutoParserTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = CalcWorkbookFiller.Fill(workbook!, r, outDir, new DateTime(2026, 9, 1));
+            using var wb = new ClosedXML.Excel.XLWorkbook(path);
+            var ws = wb.Worksheet(CalcWorkbookFiller.MotoSheet);
+            Assert.Equal("Иностранный", ws.Cell("C3").GetString());
+            Assert.Equal(new DateTime(2026, 9, 1), ws.Cell("C4").GetDateTime());
+            Assert.Equal(new DateTime(2018, 1, 1), ws.Cell("C5").GetDateTime());
+            Assert.Equal(new DateTime(2026, 6, 14), ws.Cell("C6").GetDateTime());
+            Assert.Equal("Мотоцикл свыше 350 см3", ws.Cell("C8").GetString());
+            Assert.Equal("BMW K 1600 GT", ws.Cell("C11").GetString());
+            Assert.Equal(36324, ws.Cell("C15").GetValue<int>());
+            Assert.Equal(2018, ws.Cell("C16").GetValue<int>());
+        }
+        finally { try { Directory.Delete(outDir, true); } catch { } }
+    }
+
+    [DataFact]
     public async Task Export_FillsTemplateAndXlsx()
     {
         var r = await ProcessAsync("Заявка№10878");

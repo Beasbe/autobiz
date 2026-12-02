@@ -9,8 +9,12 @@ public static partial class PlateNormalizer
 {
     private const string PlateLetters = "АВЕКМНОРСТУХ";
 
-    [GeneratedRegex(@"^[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}$")]
+    // «А123ВС45» — автомобильный; «2543МС31» — мотоциклетный (4 цифры, 2 буквы, регион).
+    [GeneratedRegex(@"^(?:[АВЕКМНОРСТУХ]\d{3}|\d{4})[АВЕКМНОРСТУХ]{2}\d{2,3}$")]
     public static partial Regex Pattern();
+
+    // Позиции букв в двух форматах ГРЗ; остальное — цифры.
+    private static readonly Func<int, bool>[] LetterLayouts = [i => i == 0 || i == 4 || i == 5, i => i == 4 || i == 5];
 
     /// <summary>Нормализует строку-кандидат. Возвращает null, если это не похоже на ГРЗ.</summary>
     public static string? Normalize(string? raw)
@@ -20,21 +24,22 @@ public static partial class PlateNormalizer
         s = new string(s.Where(char.IsLetterOrDigit).ToArray());
         if (s.Length is < 8 or > 9) return null;
 
-        var a = s.ToCharArray();
-        for (int i = 0; i < a.Length; i++)
+        foreach (var isLetter in LetterLayouts)
         {
-            bool letterPos = i == 0 || i == 4 || i == 5;
-            a[i] = letterPos ? ToPlateLetter(a[i]) : ToDigit(a[i]);
+            var a = s.ToCharArray();
+            for (int i = 0; i < a.Length; i++)
+                a[i] = isLetter(i) ? ToPlateLetter(a[i]) : ToDigit(a[i]);
+            var r = new string(a);
+            if (Pattern().IsMatch(r)) return r;
         }
-        var r = new string(a);
-        return Pattern().IsMatch(r) ? r : null;
+        return null;
     }
 
     /// <summary>Ищет ГРЗ в произвольной строке (в т.ч. «г/н Е41 ОТУ/З6»).</summary>
     public static IEnumerable<string> FindAll(string text)
     {
         var upper = TextNorm.ToCyrillicLookalikes(text.ToUpperInvariant());
-        foreach (Match m in Candidate().Matches(upper))
+        foreach (Match m in Candidate().Matches(upper).Concat(MotoCandidate().Matches(upper)))
         {
             var n = Normalize(m.Value);
             if (n is not null) yield return n;
@@ -60,6 +65,10 @@ public static partial class PlateNormalizer
     // Буква, 3 цифры, 2 буквы, 2–3 цифры, с возможными пробелами/дробями от OCR («Е41 ОТУ/З6»).
     [GeneratedRegex(@"(?<![А-ЯA-Z0-9])[А-ЯA-Z0-9]\s?[0-9ОЗI|]\s?[0-9ОЗI|]\s?[0-9ОЗI|]\s?[А-ЯA-Z]\s?[А-ЯA-Z]\s?/?\s?[0-9ОЗI|БВ]\s?[0-9ОЗI|БВ](?:[0-9ОЗI|БВ])?(?![А-ЯA-Z0-9])")]
     private static partial Regex Candidate();
+
+    // Мотоциклетный: 4 цифры, 2 буквы, 2–3 цифры региона («2543МС31»).
+    [GeneratedRegex(@"(?<![А-ЯA-Z0-9])[0-9ОЗI|]\s?[0-9ОЗI|]\s?[0-9ОЗI|]\s?[0-9ОЗI|]\s?[А-ЯA-Z]\s?[А-ЯA-Z]\s?/?\s?[0-9ОЗI|БВ]\s?[0-9ОЗI|БВ](?:[0-9ОЗI|БВ])?(?![А-ЯA-Z0-9])")]
+    private static partial Regex MotoCandidate();
 }
 
 /// <summary>VIN: 17 символов, без I, O, Q.</summary>
@@ -203,6 +212,9 @@ public static partial class PowerParser
     [GeneratedRegex(@"(?:Мощность[^\d]{0,40})(\d{2,3}(?:[.,]\d)?)\s*/\s*(\d{2,4}(?:[.,]\d)?)", RegexOptions.IgnoreCase)]
     private static partial Regex Labeled();
 
+    [GeneratedRegex(@"(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*/\s*(\d{2,4}(?:[.,]\d{1,2})?)(?![\d.,])")]
+    private static partial Regex BarePair();
+
     public sealed record Power(double Kw, double Hp, bool Computed)
     {
         public override string ToString() => $"{Fmt(Kw)}/{Fmt(Hp)}";
@@ -214,6 +226,9 @@ public static partial class PowerParser
         if (m.Success) return Make(Num(m.Groups[1].Value), Num(m.Groups[2].Value));
         m = Labeled().Match(text);
         if (m.Success) return Make(Num(m.Groups[1].Value), Num(m.Groups[2].Value));
+        // «78,7/107» без единиц: пара кВт/л.с., подлинность проверяем пересчётом.
+        m = BarePair().Match(text);
+        if (m.Success && Make(Num(m.Groups[1].Value), Num(m.Groups[2].Value)) is { } pair) return pair;
         m = KwOnly().Match(text);
         if (m.Success) { var kw = Num(m.Groups[1].Value); return Valid(kw, kw * HpPerKw) ? new Power(kw, Math.Round(kw * HpPerKw, 1), true) : null; }
         m = HpOnly().Match(text);
@@ -311,6 +326,41 @@ public static partial class PolicyNormalizer
             var number = TextNorm.FixDigits(m.Groups[2].Value.Replace('Н', '1').Replace('H', '1'));
             if (number.All(char.IsDigit)) yield return new Policy(series, number, m.Index, m.Length);
         }
+    }
+}
+
+/// <summary>Название организации (страховщик): «ПАО СК "Росгосстрах"» → «ПАО СК «Росгосстрах»».</summary>
+public static partial class OrgNormalizer
+{
+    // Организационно-правовая форма в начале названия.
+    [GeneratedRegex(@"^(?:ПАО|АО|ООО|САО|СПАО|ОСАО|НАО|ЗАО|ОАО|СК|ИП|ФИЛИАЛ|АНО)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LegalForm();
+
+    [GeneratedRegex(@"№|N[o°]|\d{6,}|и дата|договор|обращени|заявител|потребител|источник|финансовой организации$|финансовая организация$", RegexOptions.IgnoreCase)]
+    private static partial Regex NotOrg();
+
+    [GeneratedRegex(@"^[А-Яа-яЁёA-Z0-9«»""“”'’.\-\s(),]+$")]
+    private static partial Regex OrgChars();
+
+    /// <summary>null — строка не похожа на название организации (обрывок фразы, номер полиса и т.п.).</summary>
+    public static string? Normalize(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = TextNorm.CollapseSpaces(raw).Trim().TrimEnd('.', ',', ';', ':');
+        // Кавычки: открывающая — первая, закрывающая — вторая («АО «ГСК «Югория»» пишут как АО "ГСК "Югория").
+        var quoteOpen = true;
+        var chars = s.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is '"' or '“') { chars[i] = quoteOpen ? '«' : '»'; quoteOpen = !quoteOpen; }
+            else if (chars[i] == '”') { chars[i] = '»'; quoteOpen = true; }
+        }
+        s = TextNorm.CollapseSpaces(new string(chars)).Trim();
+        if (s.Length is < 5 or > 120 || NotOrg().IsMatch(s) || !OrgChars().IsMatch(s)) return null;
+        bool hasQuotes = s.Contains('«') && s.Contains('»');
+        if (!hasQuotes && !LegalForm().IsMatch(s)) return null;
+        if (hasQuotes && !s.TrimEnd().EndsWith('»')) return null;
+        return s;
     }
 }
 

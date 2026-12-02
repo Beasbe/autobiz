@@ -69,16 +69,20 @@ public sealed partial class DamageExtractor
     {
         var elements = new Dictionary<string, Element>();
         int order = 0;
+        // Раздел таблицы продолжается на следующей странице без заголовка («Работы» → окраска и ремонт на листе 15).
+        Section section = Section.None;
         foreach (var page in doc.Text!.Pages)
         {
             var pageKey = TextNorm.Key(page.FullText);
-            if (!(pageKey.Contains("калькуляц") || pageKey.Contains("запасные части")) || !(pageKey.Contains("работы") || pageKey.Contains("окраск")))
-                continue;
+            bool calcStart = (pageKey.Contains("калькуляц") || pageKey.Contains("запасные части")) && (pageKey.Contains("работы") || pageKey.Contains("окраск"))
+                             || pageKey.Contains("наименование") && pageKey.Contains("норматив") && pageKey.Contains("н час");
+            bool tableHeader = pageKey.Contains("наименование") && (pageKey.Contains("норматив") || pageKey.Contains("н час") || pageKey.Contains("цена ед"));
+            if (calcStart) section = Section.None;
+            else if (section == Section.None || !tableHeader) { section = Section.None; continue; }
 
             // Строки таблицы по координатам слов (Windows OCR отдаёт текст по колонкам).
             var rows = LineBuilder.Build(page.Lines.SelectMany(l => l.Words), overlap: 0.45, columnGap: 1e9)
                 .OrderBy(r => r.Box.Y).ToList();
-            var section = Section.None;
             foreach (var row in rows)
             {
                 var key = TextNorm.Key(row.Text);
@@ -114,7 +118,7 @@ public sealed partial class DamageExtractor
                     if (el is not null) el.Replace = true;
                     continue;
                 }
-                // Работы: «РЕМОНТ …» / «… - РЕМОНТ» с нормативом; С/У («- СМ», «С-У», «СНЯТЬ/УСТАН») — вспомогательные.
+                // Работы: «РЕМОНТ …», «(ОТРЕМОНТИРОВАТЬ)» с нормативом; С/У («- СМ», «С-У», «СНЯТЬ/УСТАН») — вспомогательные.
                 if (RepairRx().IsMatch(upper) && !AuxRx().IsMatch(upper))
                 {
                     var target = RepairRx().Replace(upper, " ");
@@ -122,7 +126,8 @@ public sealed partial class DamageExtractor
                     if (el is not null) el.RepairHours += Hours(row.Text);
                     continue;
                 }
-                if (ReplaceRx().IsMatch(upper) && !AuxRx().IsMatch(upper))
+                // Замена в разделе работ относится к детали, которой нет в списке запчастей, либо дублирует её.
+                if (ReplaceRx().IsMatch(upper))
                 {
                     var el = Get(elements, ReplaceRx().Replace(upper, " "), conf, src, ref order);
                     if (el is not null) el.Replace = true;
@@ -145,21 +150,30 @@ public sealed partial class DamageExtractor
     private static string Conclusion(Element e)
     {
         var parts = new List<string>();
+        string hours = e.RepairHours.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU"));
         if (e.Replace) parts.Add("Замена");
-        else if (e.RepairHours > 0) parts.Add($"Ремонт {e.RepairHours.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU"))} н/ч");
-        if (e.Paint is not null && !e.Replace) parts.Add(e.Paint);
-        else if (e.Paint is not null) parts.Add(e.Paint);
+        else if (e.RepairHours > 0) parts.Add(e.Paint is not null ? $"Ремонт {hours}" : $"Ремонт {hours} н/ч");
+        if (e.Paint is not null) parts.Add(e.Paint);
         var s = string.Join("/", parts);
         return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
     }
 
+    // Положение детали в сокращениях Audatex: «ОПОРА НОГИ П Л» и «ОПОРА НОГИ З Л» — разные детали.
+    private static readonly HashSet<string> MarkerTokens =
+        ["П", "З", "Л", "ПР", "ПЕР", "ЗАД", "ЛЕВ", "ПРАВ", "В", "Н", "ВЕРХ", "НИЖ", "СР", "ПЕРЕДН", "ЗАДН", "ЛЕВЫЙ", "ПРАВЫЙ", "ВЕРХН", "НИЖН", "СРЕДН"];
+
+    private static string Markers(string audatex) => string.Join(" ", audatex.Split(' ').Where(MarkerTokens.Contains));
+
     private Element? Get(Dictionary<string, Element> map, string audatex, double conf, SourceRef src, ref int order)
     {
-        var cleaned = TextNorm.CollapseSpaces(Regex.Replace(audatex, @"\s-\s.*$|ВКЛ:.*$|НЕ ВКЛ.*$|\(.*$", " "));
+        // Хвост строки: виды работ, пояснения в скобках, источник цены («РСА», «Ручной ввод»), отметка «ОКР».
+        var cleaned = TextNorm.CollapseSpaces(Regex.Replace(audatex, @"\s-\s.*$|ВКЛ:.*$|НЕ ВКЛ.*$|\(.*$|\s(?:ОКР|РСА|РУЧНОЙ ВВОД)(?:\s.*)?$", " "));
         if (cleaned.Count(char.IsLetter) < 3) return null;
         var name = _names.Expand(cleaned);
         var key = TextNorm.Key(name);
-        var similar = map.Values.FirstOrDefault(e => TextNorm.Levenshtein(e.Raw, cleaned) <= Math.Max(2, cleaned.Length / 5));
+        // Одна и та же деталь с опечаткой OCR — сливаем; разное положение (левая/правая, передняя/задняя) — нет.
+        var similar = map.Values.FirstOrDefault(e => Markers(e.Raw) == Markers(cleaned)
+                                                     && TextNorm.Levenshtein(e.Raw, cleaned) <= Math.Max(2, cleaned.Length / 5));
         if (similar is not null && !map.ContainsKey(key)) key = TextNorm.Key(similar.Name);
         if (!map.TryGetValue(key, out var el))
             map[key] = el = new Element { Name = name, Raw = cleaned, Confidence = conf, Source = src, Order = order++ };
@@ -262,10 +276,12 @@ public sealed partial class DamageExtractor
     [GeneratedRegex(@"\(([^)]+)\)?")]
     private static partial Regex ParenRx();
 
-    [GeneratedRegex(@"\bРЕМОНТ\w*|\s-\s*РЕМ\w*")]
+    // Ремонт: «РЕМОНТ …», «… - РЕМ.», «(ОТРЕМОНТИРОВАТЬ)».
+    [GeneratedRegex(@"РЕМОНТ\w*|\s-\s*РЕМ\w*")]
     private static partial Regex RepairRx();
 
-    [GeneratedRegex(@"\s-\s*(ЗАМЕН\w*|З)$|^ЗАМЕН\w*")]
+    // Замена: «… - ЗАМЕНА», «ЗАМЕНИТЬ», в том числе «- ЗАМЕНИТЬ (СНЯТ)».
+    [GeneratedRegex(@"\s-\s*(?:ЗАМЕН\w*|З)(?![А-Я])|^ЗАМЕН\w*|\sЗАМЕНИТЬ(?![А-Я])")]
     private static partial Regex ReplaceRx();
 
     [GeneratedRegex(@"\s-\s*(СМ|С/У|С-У|СУ|СГУ|СРУ|СНЯТ\w*)|\bС/У\b|\bС-У\b|СНЯТЬ|УСТАН|НАДБАВК|ПОДГОТОВК|РАЗБОРК")]

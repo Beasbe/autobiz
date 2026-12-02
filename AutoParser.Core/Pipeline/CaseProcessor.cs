@@ -74,7 +74,7 @@ public sealed class CaseProcessor
                 claim.Contains('/') ? null : "Из имени папки (без номера договора)"));
 
         report.Fields.Clear();
-        foreach (var (k, v) in FieldMerger.Merge(candidates)) report.Fields[k] = v;
+        foreach (var (k, v) in FieldMerger.Merge(candidates, report.ExpertiseKind)) report.Fields[k] = v;
         report.Log.AddRange(ctx.Log);
 
         Log("Таблица повреждений");
@@ -115,6 +115,13 @@ public sealed class CaseProcessor
 
         doc.Text = text;
         doc.Error = text.Error;
+        // Снимки ТС и места ДТП: распознаватель не нашёл текста — разбирать нечего.
+        if (text.LetterCount == 0)
+        {
+            doc.Type = DocumentType.Photos;
+            doc.SkipReason = "Текст не найден — фотоматериалы или нечитаемый скан";
+            return;
+        }
         var (type, conf) = DocumentClassifier.Classify(doc.FilePath, text);
         doc.Type = type;
         doc.TypeConfidence = conf;

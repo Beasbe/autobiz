@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using System.Windows.Media;
 using AutoParser.Core.Export;
 using AutoParser.Core.Model;
@@ -7,7 +6,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace AutoParser.App.ViewModels;
 
 /// <summary>Строка таблицы полей: значение редактируется, правка помечает поле как «Вручную».</summary>
-[SupportedOSPlatform("windows10.0.19041.0")]
 public sealed partial class FieldItem : ObservableObject
 {
     public FieldValue Field { get; }

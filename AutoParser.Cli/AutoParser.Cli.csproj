@@ -2,13 +2,14 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <AssemblyName>autoparser</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\AutoParser.Core\AutoParser.Core.csproj" />
-    <ProjectReference Include="..\AutoParser.Ocr\AutoParser.Ocr.csproj" />
+    <ProjectReference Include="..\AutoParser.Ocr.Windows\AutoParser.Ocr.Windows.csproj" />
   </ItemGroup>
 
 </Project>

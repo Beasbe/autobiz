@@ -14,7 +14,7 @@ public class InsurerReportParsingTests(ITestOutputHelper output)
         return c;
     }
 
-    [OcrDataFact]
+    [DataFact]
     public async Task EkcTotal_TableWithMultilineOwner()
     {
         var doc = await TestData.LoadAsync(TestData.File("Заявка№27742", "тотал.pdf"), DocumentType.InsurerReport);
@@ -30,7 +30,7 @@ public class InsurerReportParsingTests(ITestOutputHelper output)
         Assert.Equal("Резникова Галина Николаевна", V(FieldKey.Owner));
     }
 
-    [OcrDataFact]
+    [DataFact]
     public async Task RaneM_LabelDashValue()
     {
         var doc = await TestData.LoadAsync(TestData.File("Заявка№10878", "Экспертное заключение Страховщика*.pdf"), DocumentType.InsurerReport);

@@ -42,6 +42,7 @@ public static class DocumentClassifier
         ("свидетельство о регистрации", DocumentType.Sts, 4),
         ("осаго", DocumentType.Policy, 2),
         ("полис", DocumentType.Policy, 3),
+        ("договор с фо ", DocumentType.Policy, 4),
         ("акт осмотра", DocumentType.InspectionAct, 3),
         ("о направлении заявки", DocumentType.FuLetter, 5),
         ("заявлени", DocumentType.Application, 2),

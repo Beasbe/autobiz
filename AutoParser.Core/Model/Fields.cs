@@ -32,6 +32,10 @@ public enum FieldKey
     Pts,
     Insurer,
     Applicant,
+    /// <summary>Номер рамы (шасси): у мотоцикла совпадает с VIN.</summary>
+    Frame,
+    /// <summary>Привод: полный / передний / задний.</summary>
+    Drive,
 }
 
 public static class FieldInfo
@@ -64,6 +68,8 @@ public static class FieldInfo
         [FieldKey.Pts] = "ПТС",
         [FieldKey.Insurer] = "Страховщик потерпевшего",
         [FieldKey.Applicant] = "Заявитель",
+        [FieldKey.Frame] = "Рама №",
+        [FieldKey.Drive] = "Привод",
     };
 
     public static readonly IReadOnlyList<FieldKey> ReportFields =

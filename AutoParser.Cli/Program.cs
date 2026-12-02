@@ -3,16 +3,17 @@ using AutoParser.Core.Export;
 using AutoParser.Core.Model;
 using AutoParser.Core.Pipeline;
 using AutoParser.Core.Text;
-using AutoParser.Ocr;
+using AutoParser.Ocr.Windows;
 
 Console.OutputEncoding = Encoding.UTF8;
 
 if (args.Length < 2)
 {
     Console.WriteLine("""
-        autoparser process <папка заявки> [--out <папка>] [--template <docx>] [--no-ocr] [--ocr windows|linux|yandex|none] [--ocr-lang rus,eng] [--verbose]
-            Разобрать заявку, вывести поля и сформировать отчёт (docx) и таблицу повреждений (xlsx).
-        autoparser dump <файл|папка> [--no-ocr] [--ocr ...] [--words]
+        autoparser process <папка заявки> [--out <папка>] [--template <docx>] [--calc <xlsx>] [--no-ocr] [--ocr windows|yandex] [--verbose]
+            Разобрать заявку, вывести поля и сформировать отчёт (docx), таблицу повреждений (xlsx)
+            и заполненную книгу расчёта (xlsx, ищется в папке заявки).
+        autoparser dump <файл|папка> [--no-ocr] [--words]
             Показать текст документов (текстовый слой / OCR).
         """);
     return 1;
@@ -21,12 +22,9 @@ if (args.Length < 2)
 string? Opt(string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
 
 var noOcr = args.Contains("--no-ocr");
-var ocrChoice = Opt("--ocr");
-IOcrEngine? ocr = noOcr ? null
-    : ocrChoice == "yandex" ? new YandexVisionOcrEngine()
-    : LocalOcr.Create(ocrChoice, Opt("--ocr-lang") ?? "rus");
+IOcrEngine? ocr = noOcr ? null : Opt("--ocr") == "yandex" ? new YandexVisionOcrEngine() : new WindowsOcrEngine();
 if (ocr is { IsAvailable: false })
-    Console.Error.WriteLine($"{ocr.Name} недоступен (нет русского языка Windows OCR, Tesseract или ключей Yandex) — сканы будут пропущены.");
+    Console.Error.WriteLine($"{ocr.Name} недоступен (нет русского языка Windows OCR или ключей Yandex) — сканы будут пропущены.");
 var service = new DocumentTextService(ocr, new TextCache());
 
 switch (args[0])
@@ -102,6 +100,13 @@ switch (args[0])
         else Console.WriteLine("\nШаблон docx не найден (укажите --template).");
         var xlsx = DamageXlsxExporter.Export(report, Path.Combine(outDir, ReportNaming.BaseName(report) + "_повреждения.xlsx"));
         Console.WriteLine($"Таблица повреждений: {xlsx}");
+        var calc = Opt("--calc") ?? CalcWorkbookLocator.Find(folder);
+        if (calc is not null)
+        {
+            try { Console.WriteLine($"Книга расчёта: {CalcWorkbookFiller.Fill(calc, report, outDir)} (из {Path.GetFileName(calc)})"); }
+            catch (Exception ex) { Console.WriteLine($"Книга расчёта не заполнена: {ex.Message}"); }
+        }
+        else Console.WriteLine("Книга расчёта («Расчет …xlsx») в папке заявки не найдена (укажите --calc).");
         return 0;
     }
 }

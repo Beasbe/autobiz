@@ -38,15 +38,18 @@ public static class ImagePreprocessor
     /// Нормализует изображение для OCR: EXIF-ориентация, поворот, масштаб, серый, растяжение контраста.
     /// Возвращает PNG и коэффициент масштаба относительно исходника (после поворота).
     /// </summary>
-    public static (byte[] Png, double Scale) Prepare(byte[] bytes, int rotation = 0)
+    public static (byte[] Png, double Scale) Prepare(byte[] bytes, int rotation = 0, int maxSide = MaxSide, int minSide = MinSide)
     {
         using var src = Decode(bytes);
         using var rotated = Rotate(src, rotation);
-        var (scaled, k) = ScaleForOcr(rotated);
+        var (scaled, k) = ScaleForOcr(rotated, maxSide, minSide);
         using (scaled)
         using (var gray = ToGrayStretched(scaled))
             return (EncodePng(gray), k);
     }
+
+    /// <summary>Минимальная сторона изображения для полного распознавания (мелкий шрифт приходится увеличивать).</summary>
+    public const int MinSide = 1800;
 
     public static SKBitmap Rotate(SKBitmap src, int degrees)
     {
@@ -61,18 +64,6 @@ public static class ImagePreprocessor
         c.Translate(-src.Width / 2f, -src.Height / 2f);
         c.DrawImage(SKImage.FromBitmap(src), 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
         return dst;
-    }
-
-    /// <summary>Уменьшает кадр, если его длинная сторона больше <paramref name="maxSide"/> (PNG без изменений — возвращается как есть).</summary>
-    public static byte[] LimitLongSide(byte[] bytes, int maxSide)
-    {
-        var (w, h) = GetSize(bytes);
-        int longSide = Math.Max(w, h);
-        if (longSide <= maxSide || longSide == 0) return bytes;
-        using var src = Decode(bytes);
-        double k = (double)maxSide / longSide;
-        using var scaled = src.Resize(new SKImageInfo(Math.Max(1, (int)(w * k)), Math.Max(1, (int)(h * k))), new SKSamplingOptions(SKCubicResampler.Mitchell));
-        return EncodePng(scaled);
     }
 
     /// <summary>Поворот на произвольный угол против перекоса (angle — найденный наклон текста).</summary>
@@ -120,12 +111,12 @@ public static class ImagePreprocessor
         return EncodePng(dst);
     }
 
-    private static (SKBitmap Bitmap, double Scale) ScaleForOcr(SKBitmap src)
+    private static (SKBitmap Bitmap, double Scale) ScaleForOcr(SKBitmap src, int maxSide, int minSide)
     {
-        var maxSide = Math.Max(src.Width, src.Height);
+        var side = Math.Max(src.Width, src.Height);
         double k = 1;
-        if (maxSide > MaxSide) k = (double)MaxSide / maxSide;
-        else if (maxSide < 1800) k = 1800.0 / maxSide;
+        if (side > maxSide) k = (double)maxSide / side;
+        else if (minSide > 0 && side < minSide) k = (double)minSide / side;
         if (Math.Abs(k - 1) < 0.01) return (src.Copy(), 1);
         var info = new SKImageInfo(Math.Max(1, (int)(src.Width * k)), Math.Max(1, (int)(src.Height * k)));
         return (src.Resize(info, new SKSamplingOptions(SKCubicResampler.Mitchell)), k);

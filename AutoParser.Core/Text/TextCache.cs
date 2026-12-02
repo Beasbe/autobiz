@@ -43,15 +43,15 @@ public sealed class TextCache
     private sealed record CachedWord(string T, double X, double Y, double W, double H, double C);
     private sealed record CachedLine(List<CachedWord> Words);
 
-    private sealed record CachedPage(int N, double W, double H, int R, string? E, List<CachedLine> L)
+    private sealed record CachedPage(int N, double W, double H, int R, string? E, List<CachedLine> L, bool NoText = false)
     {
         public static CachedPage From(PageText p) => new(p.PageNumber, p.Width, p.Height, p.Rotation, p.OcrEngine,
             p.Lines.Select(l => new CachedLine(l.Words.Select(w =>
-                new CachedWord(w.Text, w.Box.X, w.Box.Y, w.Box.Width, w.Box.Height, w.Confidence)).ToList())).ToList());
+                new CachedWord(w.Text, w.Box.X, w.Box.Y, w.Box.Width, w.Box.Height, w.Confidence)).ToList())).ToList(), p.NoText);
 
         public PageText ToPage() => new()
         {
-            PageNumber = N, Width = W, Height = H, Rotation = R, OcrEngine = E, Origin = TextOrigin.Ocr,
+            PageNumber = N, Width = W, Height = H, Rotation = R, OcrEngine = E, Origin = TextOrigin.Ocr, NoText = NoText,
             Lines = L.Select(l => TextLine.FromWords(
                 l.Words.Select(w => new TextWord(w.T, new BBox(w.X, w.Y, w.W, w.H), w.C)).ToList())).ToList(),
         };

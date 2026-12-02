@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AutoParser.Core.Model;
 using AutoParser.Core.Text;
 using AutoParser.Core.Validate;
@@ -10,7 +11,7 @@ namespace AutoParser.Core.Parsing;
 /// Значение ищется: в той же строке после метки → правее на той же высоте (колонка таблицы) → в строке ниже.
 /// Работает и с текстовым слоем, и с OCR, потому что опирается на координаты, а не на порядок строк.
 /// </summary>
-public sealed class LabelValueParser : IDocumentParser
+public sealed partial class LabelValueParser : IDocumentParser
 {
     public sealed record LabelDef(string Key, ValueType Type, string Label, string LabelKey, int WordCount);
 
@@ -67,11 +68,25 @@ public sealed class LabelValueParser : IDocumentParser
                 if (match is null || match.Value.Def.Type == ValueType.Stop) continue;
                 var (def, wordsUsed, fuzzy) = match.Value;
                 if (!Enum.TryParse<FieldKey>(def.Key, out var key)) continue;
+                // Графа «Привод» бланка осмотра: варианты «Передний | Задний | Полный» — отдельные строки
+                // рядом с меткой, отметка (квадрат) текстом не видна. Значение берём только из строки «Привод: Полный».
+                if (def.Type == ValueType.Drive && DriveOptionLines(page) >= 2) continue;
 
-                foreach (var (raw, valueBox, how) in ValueCandidates(page, line, wordsUsed))
+                // Метка перенесена на следующую строку («Место ДТП (субъект Российской» / «Федерации)»):
+                // значение выровнено по середине обеих строк.
+                var labelLines = new List<TextLine> { line };
+                var usedKey = TextNorm.Key(string.Join(" ", line.Words.Take(wordsUsed).Select(w => w.Text)));
+                if (def.LabelKey.Length > usedKey.Length && def.LabelKey.StartsWith(usedKey + " "))
+                {
+                    var restKey = def.LabelKey[(usedKey.Length + 1)..];
+                    labelLines.AddRange(ContinuationLines(page, line, restKey));
+                }
+                var labelBox = BBox.Union(labelLines.Select(l => l.Box));
+
+                foreach (var (raw, valueBox, how) in ValueCandidates(page, labelLines, labelBox, wordsUsed))
                 {
                     var box = valueBox;
-                    var parsed = ValueTypes.Parse(def.Type, raw, TextNorm.Key(line.Text));
+                    var parsed = ValueTypes.Parse(def.Type, raw, TextNorm.Key(line.Text), page.Origin == TextOrigin.Ocr);
                     if (parsed is null) continue;
 
                     var value = parsed.Value.Value;
@@ -81,44 +96,65 @@ public sealed class LabelValueParser : IDocumentParser
 
                     var conf = BaseConfidence(page, line) * parsed.Value.Factor * (fuzzy ? 0.9 : 1) * (how == Position.Below ? 0.92 : 1);
                     yield return new FieldCandidate(key, value, Math.Round(conf, 3),
-                        new SourceRef(doc.FilePath, page.PageNumber, BBox.Union([line.Box, box]), page.Origin, $"{line.Text} → {raw}"),
-                        doc.Type, Name, fuzzy ? $"Метка «{def.Label}» найдена нечётко" : null);
+                        new SourceRef(doc.FilePath, page.PageNumber, BBox.Union([labelBox, box]), page.Origin, $"{line.Text} → {raw}"),
+                        doc.Type, Name, CandidateNote(def, fuzzy));
                     break;
                 }
             }
         }
     }
 
+    /// <summary>Примечание кандидата из строки «Потерпевший (владелец ТС)»: потерпевший не всегда собственник.</summary>
+    public const string VictimRowNote = "Строка «Потерпевший (владелец ТС)»: потерпевший не всегда собственник";
+
+    private static string? CandidateNote(LabelDef def, bool fuzzy) =>
+        def.LabelKey == "потерпевший владелец тс" ? VictimRowNote : fuzzy ? $"Метка «{def.Label}» найдена нечётко" : null;
+
+    private static IEnumerable<TextLine> ContinuationLines(PageText page, TextLine label, string restKey)
+    {
+        var h = Math.Max(label.Box.Height, 1);
+        return page.Lines.Where(l => l != label
+                                     && l.Box.Y > label.Box.CenterY && l.Box.Y < label.Box.Bottom + h * 1.6
+                                     && l.Box.X < label.Box.Right && l.Box.Right > label.Box.X - h
+                                     && (restKey == TextNorm.Key(l.Text) || restKey.EndsWith(" " + TextNorm.Key(l.Text))));
+    }
+
     private enum Position { SameLine, Right, Below }
 
     /// <summary>Возможные места значения в порядке приоритета.</summary>
-    private IEnumerable<(string Raw, BBox Box, Position How)> ValueCandidates(PageText page, TextLine line, int wordsUsed)
+    private IEnumerable<(string Raw, BBox Box, Position How)> ValueCandidates(PageText page, List<TextLine> labelLines, BBox labelBox, int wordsUsed)
     {
-        var rest = line.Words.Skip(wordsUsed).ToList();
+        var rest = labelLines[0].Words.Skip(wordsUsed).ToList();
         if (rest.Count > 0)
         {
             var restLine = TextLine.FromWords(rest);
             yield return (restLine.Text, restLine.Box, Position.SameLine);
         }
 
-        var h = Math.Max(line.Box.Height, 1);
-        // Правее на той же высоте (колонка значений таблицы).
+        var h = Math.Max(labelBox.Height / labelLines.Count, 1);
+        // Правее на той же высоте (колонка значений таблицы): сначала все колонки вместе
+        // («Марка / модель / год выпуска | Subaru | Forester | 2011» → «Subaru Forester»), затем первую.
         var right = page.Lines
-            .Where(l => l != line && l.Box.X >= line.Box.Right - h * 0.5
-                        && Math.Abs(l.Box.CenterY - line.Box.CenterY) < Math.Max(h, l.Box.Height) * 0.6
+            .Where(l => !labelLines.Contains(l) && l.Box.X >= labelBox.Right - h * 0.5
+                        && Math.Abs(l.Box.CenterY - labelBox.CenterY) < Math.Max(h, l.Box.Height) * 0.6 * labelLines.Count
                         && !IsLabelLike(l, page.Origin == TextOrigin.Ocr))
             .OrderBy(l => l.Box.X)
             .ToList();
         if (right.Count > 0)
         {
+            var labelKey = TextNorm.Key(string.Join(" ", labelLines.Select(l => l.Text)));
+            // В той же строке — отдельная колонка года: в марку она не входит.
+            bool yearColumn = labelKey.Contains("год") && right.Count > 1 && YearOnly().IsMatch(right[^1].Text);
+            var joined = yearColumn ? right.SkipLast(1).ToList() : right;
+            if (joined.Count > 1)
+                yield return (string.Join(" ", joined.Select(r => r.Text)), BBox.Union(joined.Select(r => r.Box)), Position.Right);
             yield return (right[0].Text, right[0].Box, Position.Right);
-            if (right.Count > 1) yield return (string.Join(" ", right.Select(r => r.Text)), BBox.Union(right.Select(r => r.Box)), Position.Right);
         }
 
         // Ниже метки (значение под подписью поля).
         var below = page.Lines
-            .Where(l => l != line && l.Box.Y > line.Box.CenterY && l.Box.Y < line.Box.Bottom + h * 2.2
-                        && l.Box.X < line.Box.Right && l.Box.Right > line.Box.X - h)
+            .Where(l => !labelLines.Contains(l) && l.Box.Y > labelBox.CenterY && l.Box.Y < labelBox.Bottom + h * 2.2
+                        && l.Box.X < labelBox.Right && l.Box.Right > labelBox.X - h)
             .OrderBy(l => l.Box.Y)
             .FirstOrDefault();
         if (below is not null && !IsLabelLike(below, page.Origin == TextOrigin.Ocr))
@@ -172,20 +208,49 @@ public sealed class LabelValueParser : IDocumentParser
             prefixKeys[n] = TextNorm.Key(string.Join(" ", words.Skip(skip).Take(n).Select(w => w.Text)));
 
         (LabelDef, int, bool)? best = null;
+        // Метка перенесена на следующую строку («Место ДТП (субъект Российской» / «Федерации)»): строка —
+        // начало более длинной метки. Берём, только если все её продолжения ведут к одному полю
+        // (иначе «Дата» нельзя решить: ДТП, изготовление, осмотр…).
+        LabelDef? LongerSameField()
+        {
+            var whole = TextNorm.Key(string.Join(" ", words.Skip(skip).Select(w => w.Text)));
+            if (whole.Length < 8 || words.Skip(skip).Count() > 12) return null;
+            var tails = _labels.Where(l => l.LabelKey.Length > whole.Length && l.LabelKey.StartsWith(whole + " ")).ToList();
+            return tails.Count > 0 && tails.All(l => l.Key == tails[0].Key) ? tails[0] : null;
+        }
+
         foreach (var def in _labels)
         {
             for (int n = Math.Max(1, def.WordCount - 1); n <= Math.Min(def.WordCount + 1, prefixKeys.Length - 1); n++)
             {
                 var pk = prefixKeys[n];
-                if (pk == def.LabelKey) return (def, skip + n, false);
-                if (!ocr || def.LabelKey.Length < 6) continue;
+                if (pk == def.LabelKey)
+                {
+                    // Короткая метка и строка-начало длинной того же поля («Место ДТП» vs «Место ДТП (субъект
+                    // Российской Федерации)»): длинная точнее — значение выровнено по обеим её строкам.
+                    var longer = LongerSameField();
+                    if (longer is not null && longer.Key == def.Key && longer.LabelKey.Length > def.LabelKey.Length)
+                        return (longer, words.Count, false);
+                    return (def, skip + n, false);
+                }
+                if (!ocr || def.LabelKey.Length < 5) continue;
                 var tol = Math.Max(1, def.LabelKey.Length / 7);
                 if (Math.Abs(pk.Length - def.LabelKey.Length) <= tol && TextNorm.Levenshtein(pk, def.LabelKey) <= tol)
                     best ??= (def, skip + n, true);
             }
         }
-        return best;
+        if (best is not null) return best;
+        return LongerSameField() is { } tailDef ? (tailDef, words.Count, false) : null;
     }
+
+    [GeneratedRegex(@"^(19|20)\d{2}$")]
+    private static partial Regex YearOnly();
+
+    /// <summary>Сколько разных вариантов привода («Передний», «Задний», «Полный») — отдельные строки-слова на странице.</summary>
+    private static int DriveOptionLines(PageText page) => page.Lines
+        .Select(l => TextNorm.Key(l.Text))
+        .Where(t => t is "передний" or "задний" or "полный" or "передн" or "задн" or "полн")
+        .Distinct().Count();
 
     /// <summary>Начало раздела о виновнике / втором участнике: ниже него поля потерпевшего не ищем.</summary>
     public (int Page, double Y)? FindCulpritCutoff(DocumentText text)

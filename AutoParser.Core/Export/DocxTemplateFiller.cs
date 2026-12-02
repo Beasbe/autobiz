@@ -92,6 +92,9 @@ public static partial class DocxTemplateFiller
         FillDamageTable(body, report.Damages);
         FillShortDamageTable(body, report.Damages);
 
+        // Выделение цветом в шаблоне — разметка для эксперта («сюда подставить»): в готовом отчёте его не будет.
+        foreach (var h in body.Descendants<Highlight>().ToList()) h.Remove();
+
         doc.MainDocumentPart!.Document.Save();
         return output;
     }

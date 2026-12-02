@@ -14,7 +14,4 @@ public interface IOcrEngine
     string Name { get; }
     bool IsAvailable { get; }
     Task<PageText> RecognizeAsync(byte[] image, int pageNumber, OcrOptions? options = null, CancellationToken ct = default);
-
-    /// <summary>С какого dpi рендерить PDF-страницы (null — значение по умолчанию сервиса).</summary>
-    int? PreferredDpi => null;
 }

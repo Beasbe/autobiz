@@ -51,6 +51,9 @@ public sealed class PageText
     /// <summary>Поворот (градусы по часовой), с которым страница была распознана.</summary>
     public int Rotation { get; init; }
 
+    /// <summary>Распознаватель не нашёл на изображении текста: снимок ТС или места ДТП, а не документ.</summary>
+    public bool NoText { get; init; }
+
     private string? _fullText;
     public string FullText => _fullText ??= string.Join("\n", Lines.Select(l => l.Text));
 
@@ -67,6 +70,8 @@ public sealed class DocumentText
     public string? Error { get; init; }
 
     public string FullText => string.Join("\n\f\n", Pages.Select(p => p.FullText));
+
+    public int LetterCount => Pages.Sum(p => p.LetterCount);
 
     public IEnumerable<(PageText Page, TextLine Line)> AllLines =>
         Pages.SelectMany(p => p.Lines.Select(l => (p, l)));

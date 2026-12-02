@@ -7,8 +7,8 @@ namespace AutoParser.Core.Parsing;
 /// <summary>
 /// Разворачивает сокращённые названия Audatex в нормальные:
 /// «НАКЛ Н ЗЕРКАЛО НАР Л» → «Накладка нижняя зеркала наружного левого», «ДВЕРЬ П Л» → «Дверь передняя левая».
-/// Правило: первое существительное — в именительном падеже, следующие — в родительном;
-/// прилагательные согласуются с ближайшим предшествующим существительным.
+/// Правило: первое существительное — в именительном падеже, следующие — в родительном; признаки положения
+/// (передний, левый…) относятся к предыдущему существительному, прочие признаки — к следующему, если оно есть.
 /// </summary>
 public sealed partial class AudatexNames
 {
@@ -61,44 +61,63 @@ public sealed partial class AudatexNames
         foreach (var (from, to) in _phrases)
             s = s.Replace(" " + from.Replace('Ё', 'Е') + " ", " " + to + " ");
 
+        var tokens = s.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int firstNoun = Array.FindIndex(tokens, _nouns.ContainsKey);
         var parts = new List<string>();
-        Noun? first = null;    // главное слово
-        Noun? head = null;     // существительное, с которым согласуем прилагательные
-        bool genitive = false; // head уже в родительном падеже
-        int nounCount = 0;
-        string? lastAdj = null;
-        foreach (var tok in s.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        for (int i = 0; i < tokens.Length; i++)
         {
+            var tok = tokens[i];
             if (_fixed.TryGetValue(tok, out var fixedText)) { parts.Add(fixedText); continue; }
             if (_nouns.TryGetValue(tok, out var noun))
             {
-                nounCount++;
-                lastAdj = null;
-                genitive = nounCount > 1;
-                head = noun;
-                first ??= noun;
-                parts.Add(genitive ? noun.Gen : noun.Nom);
+                parts.Add(i == firstNoun ? noun.Nom : noun.Gen);
                 continue;
             }
             if (_adjectives.TryGetValue(tok, out var adj))
             {
                 // «ДВЕРЬ П П» — повтор признака (обычно ошибка OCR), второй не пишем.
-                if (parts.Count > 0 && lastAdj == adj) continue;
-                lastAdj = adj;
+                if (i > 0 && _adjectives.TryGetValue(tokens[i - 1], out var previous) && previous == adj) continue;
+                // Положение (передний, левый…) пишется после своей детали; прочие признаки — перед своей:
+                // «КРОНШТ Л БАМПЕР П» → кронштейн левый, бампера переднего; «НАКЛ Н НАР ЗЕРК ПР» → накладка нижняя, зеркала наружного правого.
+                var owner = IsPosition(adj) ? PrevNoun(tokens, i) ?? NextNoun(tokens, i) : NextNoun(tokens, i) ?? PrevNoun(tokens, i);
+                if (owner is null) { parts.Add(adj); continue; }
                 // Сторона (левый/правый) у «центральной» детали относится к главному слову: «Молдинг бампера левый».
                 bool side = adj is "левый" or "правый";
-                if (side && head is { Central: true } && first is not null && first != head)
-                    parts.Add(Decline(adj, first.Gender, false));
+                if (side && owner.Value.Noun.Central && firstNoun >= 0 && owner.Value.Index != firstNoun)
+                    parts.Add(Decline(adj, _nouns[tokens[firstNoun]].Gender, false));
                 else
-                    parts.Add(head is null ? adj : Decline(adj, head.Gender, genitive));
+                    parts.Add(Decline(adj, owner.Value.Noun.Gender, owner.Value.Index != firstNoun));
                 continue;
             }
             if (tok.Any(char.IsDigit) || tok.Length == 1) continue; // артикулы, «К3», одиночные неизвестные буквы
             parts.Add(tok.ToLowerInvariant());
         }
-        // Прилагательные перед первым существительным («НИЖН ДВЕРЬ») — согласуем задним числом не будем: редкий случай.
         var text = string.Join(" ", parts);
         return text.Length == 0 ? audatex : char.ToUpperInvariant(text[0]) + text[1..];
+    }
+
+    // Признаки положения детали: в Audatex идут после существительного.
+    private static readonly HashSet<string> PositionAdjectives =
+        ["передний", "задний", "левый", "правый", "нижний", "верхний", "средний", "центральный", "внутренний"];
+
+    private bool IsPosition(string adj) => PositionAdjectives.Contains(adj);
+
+    private (int Index, Noun Noun)? PrevNoun(string[] tokens, int from)
+    {
+        for (int j = from - 1; j >= 0; j--)
+            if (_nouns.TryGetValue(tokens[j], out var noun)) return (j, noun);
+        return null;
+    }
+
+    /// <summary>Существительное после признака — пока не встретился признак положения (за ним детали уже нет).</summary>
+    private (int Index, Noun Noun)? NextNoun(string[] tokens, int from)
+    {
+        for (int j = from + 1; j < tokens.Length && j <= from + 2; j++)
+        {
+            if (_nouns.TryGetValue(tokens[j], out var noun)) return (j, noun);
+            if (_adjectives.TryGetValue(tokens[j], out var next) && IsPosition(next)) return null;
+        }
+        return null;
     }
 
     /// <summary>Склонение прилагательного (полная форма м.р. им.п.) по роду и падежу.</summary>

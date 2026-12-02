@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.Versioning;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using AutoParser.Core.Export;
@@ -15,7 +14,6 @@ using Microsoft.Win32;
 
 namespace AutoParser.App.ViewModels;
 
-[SupportedOSPlatform("windows10.0.19041.0")]
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly WindowsOcrEngine _ocr = new();
@@ -28,7 +26,6 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel()
     {
         OcrAvailable = _ocr.IsAvailable;
-        UseOcr = OcrAvailable;
         YandexAvailable = _yandex.IsAvailable;
         OcrInfo = OcrAvailable
             ? $"Локальный OCR: Windows.Media.Ocr ({string.Join(", ", WindowsOcrEngine.InstalledLanguages)})"
@@ -43,12 +40,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private string _folder = "";
     [ObservableProperty] private string _templatePath = "";
-    [ObservableProperty] private string _outputFolder = "";
-    [ObservableProperty] private bool _useOcr;
+    /// <summary>Книга расчёта («Расчет …xlsx») в папке заявки; если не нашлась — запрашивается диалогом.</summary>
+    [ObservableProperty] private string _calcWorkbookPath = "";
     [ObservableProperty] private bool _ocrAvailable;
     [ObservableProperty] private string _ocrInfo = "";
 
-    /// <summary>Облачный Yandex Vision вместо локального OCR (только при заданных ключах YANDEX_*).</summary>
+    /// <summary>Облачной Yandex Vision вместо локального OCR (только при заданных ключах YANDEX_*). OCR включён всегда.</summary>
     [ObservableProperty] private bool _useYandex;
     [ObservableProperty] private bool _yandexAvailable;
     [ObservableProperty] private string _status = "Выберите папку заявки";
@@ -68,6 +65,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasReport => _report is not null;
 
+    /// <summary>Пока заявка не обработана — показываем приветственную подсказку вместо таблиц.</summary>
+    public bool HasEmptyState => _report is null;
+
+    /// <summary>Пустое превью: страница-источник не выбрана.</summary>
+    public bool HasEmptyPreview => PreviewImage is null;
+
     [RelayCommand]
     private void Browse()
     {
@@ -81,16 +84,9 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenFolder(string folder)
     {
         Folder = folder;
-        OutputFolder = Path.Combine(Folder, "AutoParser");
         TemplatePath = TemplateLocator.Find(Core.Cases.CaseFolderScanner.ExpertiseKind(Folder)) ?? "";
+        CalcWorkbookPath = CalcWorkbookLocator.Find(Folder) ?? "";
         ProcessCommand.Execute(null);
-    }
-
-    [RelayCommand]
-    private void BrowseTemplate()
-    {
-        var dlg = new OpenFileDialog { Filter = "Шаблон Word (*.docx)|*.docx", Title = "Шаблон заключения" };
-        if (dlg.ShowDialog() == true) TemplatePath = dlg.FileName;
     }
 
     [RelayCommand]
@@ -101,9 +97,10 @@ public sealed partial class MainViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         IsBusy = true;
         Log.Clear(); Documents.Clear(); Fields.Clear(); Candidates.Clear(); Damages.Clear();
-        PreviewImage = null; PreviewCaption = "";
+            PreviewImage = null; PreviewCaption = "";
+            OnPropertyChanged(nameof(HasEmptyPreview));
         IOcrEngine engine = UseYandex && YandexAvailable ? _yandex : _ocr;
-        _textService = new DocumentTextService(UseOcr || UseYandex ? engine : null, _cache);
+        _textService = new DocumentTextService(engine, _cache);
         var progress = new Progress<string>(s => { Status = s; Log.Add(s); });
         try
         {
@@ -120,8 +117,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsBusy = false;
             OnPropertyChanged(nameof(HasReport));
+            OnPropertyChanged(nameof(HasEmptyState));
+            OnPropertyChanged(nameof(HasEmptyPreview));
             ExportDocxCommand.NotifyCanExecuteChanged();
             ExportXlsxCommand.NotifyCanExecuteChanged();
+            ExportCalcCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -176,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (src is null || src.Page <= 0 || _report is null || _textService is null)
         {
             PreviewImage = null;
+            OnPropertyChanged(nameof(HasEmptyPreview));
             PreviewCaption = src is null ? "" : $"{caption}: {src}";
             return;
         }
@@ -194,11 +195,13 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else PreviewFocus = Rect.Empty;
             PreviewImage = ToBitmap(png);
+            OnPropertyChanged(nameof(HasEmptyPreview));
             PreviewCaption = $"{caption} — {src}";
         }
         catch (Exception ex)
         {
             PreviewImage = null;
+            OnPropertyChanged(nameof(HasEmptyPreview));
             PreviewCaption = $"Не удалось показать страницу: {ex.Message}";
         }
     }
@@ -241,13 +244,47 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanExport() => _report is not null && !IsBusy;
 
+    /// <summary>Папка выгрузки по умолчанию — «AutoParser» внутри папки заявки.</summary>
+    public string DefaultOutputFolder => Path.Combine(Folder, "AutoParser");
+
+    /// <summary>Спрашивает папку для сохранения файла (проводник); по отмене — папка по умолчанию.</summary>
+    private string AskOutputFolder(string fileKind)
+    {
+        var dlg = new OpenFolderDialog { Title = $"Куда сохранить: {fileKind}", Multiselect = false };
+        if (Directory.Exists(DefaultOutputFolder)) dlg.InitialDirectory = DefaultOutputFolder;
+        else if (Directory.Exists(Folder)) dlg.InitialDirectory = Folder;
+        if (dlg.ShowDialog() == true) return dlg.FolderName;
+        return DefaultOutputFolder;
+    }
+
+    /// <summary>Путь шаблона: если не найден автоматически — спрашиваем всплывающим окном.</summary>
+    private string ResolveTemplate()
+    {
+        if (File.Exists(TemplatePath)) return TemplatePath;
+        var dlg = new OpenFileDialog { Filter = "Шаблон Word (*.docx)|*.docx", Title = "Шаблон заключения не найден — выберите файл" };
+        if (Directory.Exists(Folder)) dlg.InitialDirectory = Folder;
+        if (dlg.ShowDialog() == true) { TemplatePath = dlg.FileName; return dlg.FileName; }
+        return "";
+    }
+
+    /// <summary>Книга расчёта: если не найдена в папке заявки — спрашиваем всплывающим окном (можно пропустить).</summary>
+    private string? ResolveCalcWorkbook()
+    {
+        if (File.Exists(CalcWorkbookPath)) return CalcWorkbookPath;
+        var dlg = new OpenFileDialog { Filter = "Книга расчёта Excel (*.xlsx)|*.xlsx", Title = "Книга расчёта («Расчет …xlsx») не найдена — выберите файл" };
+        if (Directory.Exists(Folder)) dlg.InitialDirectory = Folder;
+        if (dlg.ShowDialog() == true) { CalcWorkbookPath = dlg.FileName; return dlg.FileName; }
+        return null;
+    }
+
     [RelayCommand(CanExecute = nameof(CanExport))]
     private void ExportDocx()
     {
         if (_report is null) return;
-        if (!File.Exists(TemplatePath)) { MessageBox.Show("Укажите шаблон заключения (docx).", "AutoParser"); return; }
+        var template = ResolveTemplate();
+        if (template.Length == 0) { Status = "Отчёт не создан: шаблон не выбран"; return; }
         SyncDamages();
-        var path = DocxTemplateFiller.Fill(TemplatePath, _report, OutputFolder);
+        var path = DocxTemplateFiller.Fill(template, _report, AskOutputFolder("отчёт (docx)"));
         Status = $"Отчёт сохранён: {path}";
         Open(path);
     }
@@ -257,15 +294,24 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_report is null) return;
         SyncDamages();
-        var path = DamageXlsxExporter.Export(_report, Path.Combine(OutputFolder, ReportNaming.BaseName(_report) + "_повреждения.xlsx"));
+        var path = DamageXlsxExporter.Export(_report, Path.Combine(AskOutputFolder("таблица повреждений (xlsx)"), ReportNaming.BaseName(_report) + "_повреждения.xlsx"));
         Status = $"Таблица повреждений сохранена: {path}";
         Open(path);
     }
 
-    [RelayCommand]
-    private void OpenOutput()
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private void ExportCalc()
     {
-        if (Directory.Exists(OutputFolder)) Open(OutputFolder);
+        if (_report is null) return;
+        var workbook = ResolveCalcWorkbook();
+        if (workbook is null) { Status = "Книга расчёта не заполнена: файл не выбран"; return; }
+        try
+        {
+            var path = CalcWorkbookFiller.Fill(workbook, _report, AskOutputFolder("книга расчёта (xlsx)"));
+            Status = $"Книга расчёта сохранена: {path}";
+            Open(path);
+        }
+        catch (Exception ex) { Status = "Книга расчёта не заполнена: " + ex.Message; }
     }
 
     [RelayCommand]
@@ -292,5 +338,6 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ExportDocxCommand.NotifyCanExecuteChanged();
         ExportXlsxCommand.NotifyCanExecuteChanged();
+        ExportCalcCommand.NotifyCanExecuteChanged();
     }
 }

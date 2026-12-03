@@ -13,10 +13,10 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
 jobs:
-  # WPF-приложение и CLI (оба Windows-only, self-contained: .NET не нужен на целевой машине).
+  # WPF-приложение и CLI (Windows-only, self-contained: .NET не нужен на целевой машине).
   publish:
     name: Publish (${{ matrix.artifact }})
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
@@ -47,10 +47,10 @@ jobs:
           -p:DebugType=none
 
       - name: Archive
-        shell: bash
+        shell: pwsh
         run: |
-          (cd out && zip -r -q "../${{ matrix.artifact }}.zip" .)
-          ls -lh "${{ matrix.artifact }}.zip"
+          Compress-Archive -Path out\* -DestinationPath "${{ matrix.artifact }}.zip" -CompressionLevel Optimal
+          Get-Item "${{ matrix.artifact }}.zip" | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -64,7 +64,7 @@ jobs:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: publish
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: write
     steps:
@@ -75,10 +75,11 @@ jobs:
           path: artifacts
 
       - name: Collect archives
+        shell: pwsh
         run: |
-          mkdir -p dist
-          find artifacts -type f -name '*.zip' -exec mv {} dist/ \;
-          ls -lh dist
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem artifacts -Recurse -Filter *.zip | Move-Item -Destination dist
+          Get-ChildItem dist | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 
       - name: Create release
         uses: softprops/action-gh-release@v2

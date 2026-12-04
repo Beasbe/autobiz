@@ -1,6 +1,7 @@
 <Application x:Class="AutoParser.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:AutoParser.App"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
 
@@ -105,6 +106,10 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Акцентная кнопка в зависимости от состояния: HasReport=true → акцент, иначе — обычная -->
+        <local:BoolToStyleConverter x:Key="AccentWhenTrue" TrueStyle="{StaticResource BtnAccent}" FalseStyle="{StaticResource Btn}" />
+        <local:BoolToStyleConverter x:Key="AccentWhenFalse" TrueStyle="{StaticResource Btn}" FalseStyle="{StaticResource BtnAccent}" />
 
         <!-- Неявные стили -->
         <Style TargetType="Button" BasedOn="{StaticResource Btn}">

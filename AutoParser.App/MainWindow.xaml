@@ -24,11 +24,7 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="AutoParser" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <TextBlock Text="— данные заявки → заключение, таблицы, книга расчёта" Foreground="{StaticResource TextDim}"
-                               VerticalAlignment="Center" Margin="10,2,24,0" />
                 </StackPanel>
-                <TextBlock DockPanel.Dock="Right" Text="Обработайте заявку, проверьте поля и сохраните документы"
-                           Foreground="{StaticResource TextDim}" VerticalAlignment="Center" />
             </DockPanel>
         </Border>
 

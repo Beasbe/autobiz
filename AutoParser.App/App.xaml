@@ -48,7 +48,7 @@
             </Setter>
         </Style>
 
-        <!-- Главная (акцентная) кнопка — «Обработать» -->
+        <!-- Главная (акцентная) кнопка -->
         <Style x:Key="BtnAccent" TargetType="Button" BasedOn="{StaticResource Btn}">
             <Setter Property="Background" Value="{StaticResource Accent}" />
             <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
@@ -107,8 +107,7 @@
             </Setter>
         </Style>
 
-        <!-- Акцентная кнопка в зависимости от состояния: HasReport=true → акцент, иначе — обычная -->
-        <local:BoolToStyleConverter x:Key="AccentWhenTrue" TrueStyle="{StaticResource BtnAccent}" FalseStyle="{StaticResource Btn}" />
+        <!-- Акцентная кнопка «Выбрать…»: пока заявка не загружена — синяя, после — обычная -->
         <local:BoolToStyleConverter x:Key="AccentWhenFalse" TrueStyle="{StaticResource Btn}" FalseStyle="{StaticResource BtnAccent}" />
 
         <!-- Неявные стили -->

@@ -39,16 +39,13 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Button Content="Выбрать…" Command="{Binding BrowseCommand}" Style="{Binding HasReport, Converter={StaticResource AccentWhenFalse}}"
                         ToolTip="Выбрать папку заявки (или перетащите её в окно)" />
                 <TextBox Grid.Column="1" Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,12,0"
                          VerticalContentAlignment="Center" ToolTip="Папка заявки — сюда можно вставить путь или перетащить папку" />
-                <Button Grid.Column="2" Style="{Binding HasReport, Converter={StaticResource AccentWhenTrue}}" Content="Обработать" Command="{Binding ProcessCommand}"
-                        ToolTip="Собрать данные из всех документов заявки" Margin="0,0,12,0" />
-                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
                     <Button Content="Стоп" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
                     <CheckBox Content="Yandex Vision (облако)" IsChecked="{Binding UseYandex}"
                               Visibility="{Binding YandexAvailable, Converter={StaticResource BoolToVis}}"
